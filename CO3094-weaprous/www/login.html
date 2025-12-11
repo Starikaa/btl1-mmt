@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - WeApRous Chat</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .login-card {
+            background: white;
+            padding: 40px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            width: 350px;
+            text-align: center;
+        }
+        .login-card h2 { color: #0084ff; margin-bottom: 20px; }
+        .input-group { margin-bottom: 15px; text-align: left; }
+        .input-group label { display: block; margin-bottom: 5px; color: #666; font-size: 0.9em; }
+        .input-group input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            box-sizing: border-box; /* Quan trọng để không bị vỡ layout */
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background-color: #0084ff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 1em;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.3s;
+            margin-top: 10px;
+        }
+        button:hover { background-color: #0073e6; }
+        .error-msg { color: red; font-size: 0.9em; margin-top: 15px; display: none; }
+        .info-text { font-size: 0.8em; color: #888; margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+    <div class="login-card">
+        <h2>WeApRous Login</h2>
+        
+        <div class="input-group">
+            <label>Username</label>
+            <input type="text" id="username" placeholder="Nhập admin hoặc user1" onkeypress="handleEnter(event)">
+        </div>
+        
+        <div class="input-group">
+            <label>Password</label>
+            <input type="password" id="password" placeholder="Nhập mật khẩu" onkeypress="handleEnter(event)">
+        </div>
+
+        <button onclick="doLogin()">Đăng nhập & Chat</button>
+        
+        <div class="error-msg" id="errorMsg">Sai tên đăng nhập hoặc mật khẩu!</div>
+      
+    </div>
+
+    <script>
+        async function doLogin() {
+            const user = document.getElementById('username').value;
+            const pass = document.getElementById('password').value;
+            const errorEl = document.getElementById('errorMsg');
+            const btn = document.querySelector('button');
+
+            if (!user || !pass) {
+                errorEl.style.display = 'block';
+                errorEl.innerText = "Vui lòng nhập đủ thông tin";
+                return;
+            }
+
+            // Hiệu ứng đang tải
+            btn.innerText = "Đang kết nối...";
+            btn.disabled = true;
+            errorEl.style.display = 'none';
+
+            try {
+                // Gọi API cầu nối local-login
+                // API này sẽ làm 2 việc: Login Tracker + Báo danh IP thật
+                const res = await fetch('/local-login', {
+                    method: 'POST',
+                    body: JSON.stringify({ username: user, password: pass })
+                });
+                
+                const data = await res.json();
+
+                if (data.status === 'success') {
+                    const d = new Date();
+                    d.setTime(d.getTime() + (1*24*60*60*1000));
+                    let expires = "expires="+ d.toUTCString();
+                    
+                    // Set cookie tên là 'peer_session' khớp với logic đọc trong Python
+                    document.cookie = "peer_session=" + user + ";" + expires + ";path=/";
+                    // Đăng nhập thành công -> Chuyển sang trang Chat
+                    window.location.href = '/chat.html';
+                } else {
+                    // Lỗi từ server trả về
+                    errorEl.style.display = 'block';
+                    errorEl.innerText = data.message || "Đăng nhập thất bại!";
+                    resetBtn();
+                }
+
+            } catch (e) {
+                console.error(e);
+                errorEl.style.display = 'block';
+                errorEl.innerText = "Lỗi kết nối tới Peer Python (Localhost)!";
+                resetBtn();
+            }
+        }
+
+        function resetBtn() {
+            const btn = document.querySelector('button');
+            btn.innerText = "Đăng nhập & Chat";
+            btn.disabled = false;
+        }
+
+        function handleEnter(e) {
+            if (e.key === 'Enter') doLogin();
+        }
+    </script>
+
+</body>
+</html>

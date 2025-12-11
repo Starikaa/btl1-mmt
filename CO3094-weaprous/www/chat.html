@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WeApRous P2P Chat</title>
+    
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 0; background-color: #f0f2f5; height: 100vh; display: flex; flex-direction: column; }
+        
+        /* Header */
+        header { background-color: #0084ff; color: white; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .user-info { font-size: 0.9em; }
+        .logout-btn { background-color: rgba(255,255,255,0.2); border: none; color: white; padding: 8px 15px; border-radius: 5px; cursor: pointer; transition: 0.3s; }
+        .logout-btn:hover { background-color: rgba(255,255,255,0.4); }
+
+        /* Main Container */
+        .container { display: flex; flex: 1; overflow: hidden; height: 100%; }
+
+        /* Sidebar (Danh sách bạn bè) */
+        .sidebar { width: 250px; background: white; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
+        .sidebar-header { padding: 15px; border-bottom: 1px solid #eee; font-weight: bold; color: #555; display: flex; justify-content: space-between; }
+        .refresh-btn { background: none; border: none; color: #0084ff; cursor: pointer; font-size: 1.2em; }
+        .peer-list { list-style: none; padding: 0; margin: 0; overflow-y: auto; flex: 1; }
+        .peer-item { padding: 15px; border-bottom: 1px solid #f0f0f0; cursor: pointer; transition: 0.2s; display: flex; align-items: center; }
+        .peer-item:hover { background-color: #f5f5f5; }
+        .peer-item.active { background-color: #e6f2ff; border-left: 4px solid #0084ff; }
+        .peer-avatar { width: 30px; height: 30px; background-color: #ddd; border-radius: 50%; margin-right: 10px; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #666; }
+        .peer-status { font-size: 0.8em; color: green; margin-left: auto; }
+
+        /* Chat Area */
+        .chat-area { flex: 1; display: flex; flex-direction: column; background-color: #fff; }
+        
+        /* Khung hiển thị tin nhắn */
+        #chatBox { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background-color: #f0f2f5; }
+        
+        .message { max-width: 70%; padding: 10px 15px; border-radius: 18px; position: relative; word-wrap: break-word; font-size: 0.95em; }
+        .message.sent { align-self: flex-end; background-color: #0084ff; color: white; border-bottom-right-radius: 2px; }
+        .message.received { align-self: flex-start; background-color: #e4e6eb; color: black; border-bottom-left-radius: 2px; }
+        .msg-sender { font-size: 0.75em; margin-bottom: 2px; color: #555; display: block; }
+        .message.sent .msg-sender { display: none; } /* Ẩn tên mình khi gửi */
+
+        /* Input Area */
+        .input-area { padding: 20px; background: white; border-top: 1px solid #ddd; display: flex; gap: 10px; align-items: center; }
+        #receiverInput { padding: 10px; border: 1px solid #ddd; border-radius: 20px; width: 150px; background: #f9f9f9; }
+        #msgInput { flex: 1; padding: 10px 15px; border: 1px solid #ddd; border-radius: 20px; outline: none; transition: 0.3s; }
+        #msgInput:focus { border-color: #0084ff; }
+        #broadcastBtn { flex: 1; padding: 10px 15px; border: 1px solid #ddd; border-radius: 20px; outline: none; transition: 0.3s; max-width: 100px;}
+        #broadcastBtn:focus { border-color: #0084ff; }
+        #sendBtn { background-color: #0084ff; color: white; border: none; padding: 10px 20px; border-radius: 20px; cursor: pointer; font-weight: bold; }
+        #sendBtn:hover { background-color: #0073e6; }
+        
+        /* Scrollbar đẹp hơn */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-thumb { background: #ccc; border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div style="font-weight: bold; font-size: 1.2em;">WeApRous Chat</div>
+        <div class="user-info" id="myInfoDisplay">Đang tải thông tin...</div>
+        <button class="logout-btn" onclick="logout()">Logout</button>
+    </header>
+
+    <div class="container">
+        <div class="sidebar">
+            <div class="sidebar-header">
+                <span>Online Users</span>
+                <button class="refresh-btn" onclick="fetchPeerList()" title="Làm mới">↻</button>
+            </div>
+            <ul class="peer-list" id="peerList">
+                </ul>
+        </div>
+
+        <div class="chat-area">
+            <div id="chatBox">
+                <div style="text-align: center; color: #888; margin-top: 20px;">
+                    Chào mừng! Hãy chọn một người bạn để bắt đầu chat.
+                </div>
+            </div>
+
+            <div class="input-area">
+                <input type="text" id="receiverInput" placeholder="Người nhận..." readonly title="Chọn từ danh sách bên trái">
+                <input type="text" id="msgInput" placeholder="Nhập tin nhắn..." onkeypress="handleEnter(event)">
+                <button id="broadcastBtn" onclick="sendBroadcast()">Gửi tất cả</button>
+                <button id="sendBtn" onclick="sendMessage()">Gửi</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Biến toàn cục
+        let MY_USERNAME = '';
+
+        // 1. Khởi tạo khi load trang
+        window.onload = async function() {
+            await fetchMyInfo();    // Lấy thông tin bản thân (API /local-my-info)
+            fetchPeerList();        // Lấy danh sách bạn bè (API /local-get-list)
+            
+            // Bắt đầu vòng lặp lấy tin nhắn (Polling) mỗi 1 giây
+            setInterval(checkInbox, 1000);
+            
+            // Bắt đầu vòng lặp cập nhật danh sách online mỗi 5 giây
+            setInterval(fetchPeerList, 5000);
+        };
+
+        // 2. Lấy thông tin bản thân
+        async function fetchMyInfo() {
+            try {
+                const res = await fetch('/local-my-info');
+                const data = await res.json();
+                
+                // [THÊM ĐOẠN NÀY] Kiểm tra bảo mật
+                // Nếu Server báo là "unknown" (chưa login), đá về trang Login ngay
+                if (data.username === 'unknown' || !data.username) {
+                    window.location.href = '/401.html';
+                    return; // Dừng chạy tiếp
+                }
+
+                MY_USERNAME = data.username;
+                document.getElementById('myInfoDisplay').innerText = `User: ${data.username} | Port: ${data.port} | IP: ${data.ip}`;
+            } catch (e) {
+                console.error("Lỗi lấy thông tin:", e);
+                // Nếu lỗi kết nối server, cũng đá về Login cho an toàn
+                document.getElementById('myInfoDisplay').innerText = "Không kết nối được Peer Local";
+                // window.location.href = '/login.html'; // (Tùy chọn: bỏ comment nếu muốn chặt chẽ hơn)
+            }
+        }
+
+        // 3. Lấy danh sách Peer từ Tracker (qua local proxy)
+        async function fetchPeerList() {
+            try {
+                const res = await fetch('/local-get-list');
+                const peers = await res.json();
+                const listEl = document.getElementById('peerList');
+                
+                // Giữ lại người đang chọn chat hiện tại
+                const currentReceiver = document.getElementById('receiverInput').value;
+
+                listEl.innerHTML = '';
+                
+                for (const [user, info] of Object.entries(peers)) {
+                    // Không hiện bản thân trong danh sách chat
+                    if (user === MY_USERNAME) continue;
+
+                    const li = document.createElement('li');
+                    li.className = 'peer-item';
+                    if (user === currentReceiver) li.classList.add('active'); // Highlight người đang chat
+
+                    // HTML cho từng dòng user
+                    li.innerHTML = `
+                        <div class="peer-avatar">${user.charAt(0).toUpperCase()}</div>
+                        <div>
+                            <div style="font-weight: 500;">${user}</div>
+                            <div style="font-size: 0.8em; color: #888;">${info.ip}:${info.port}</div>
+                        </div>
+                        <div class="peer-status">●</div>
+                    `;
+
+                    // Sự kiện click chọn người để chat
+                    li.onclick = async () => {
+                        // 1. Highlight giao diện trước cho đẹp
+                        document.querySelectorAll('.peer-item').forEach(el => el.classList.remove('active'));
+                        li.classList.add('active');
+
+                        // 2. Gọi hàm kết nối (Handshake) thay vì chỉ gán tên
+                        await selectUser(user);
+                    };
+
+                    listEl.appendChild(li);
+                }
+            } catch (e) { console.error("Lỗi lấy list:", e); }
+        }
+
+        async function selectUser(targetUser) {
+            // Gọi API Connect trước
+            console.log("Đang kết nối tới " + targetUser + "...");
+            
+            const res = await fetch('/local-connect', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ target_user: targetUser })
+            });
+            
+            const data = await res.json();
+            
+            if (data.status === 'success') {
+                alert("Kết nối thành công! Bắt đầu chat.");
+                // Hiện khung chat lên
+                document.getElementById('receiverInput').value = targetUser;
+                alert("Kết nối thành công! Bắt đầu chat.");
+
+                currentChatPartner = targetUser;
+                document.getElementById('chatBox').style.display = 'block';
+                loadMessages();
+            } else {
+                document.getElementById('receiverInput').value = "";
+                alert("Không thể kết nối: " + data.message);
+            }
+        }
+
+        // 4. Gửi tin nhắn
+        async function sendMessage() {
+            const receiver = document.getElementById('receiverInput').value;
+            const msgInput = document.getElementById('msgInput');
+            const msg = msgInput.value.trim();
+
+            if (!receiver) {
+                alert("Vui lòng chọn người nhận từ danh sách bên trái!");
+                return;
+            }
+            if (!msg) return;
+
+            try {
+                const res = await fetch('/send-peer', {
+                    method: 'POST',
+                    // headers: { 'Content-Type': 'application/json' }, // Request.py tự parse body, có thể bỏ
+                    body: JSON.stringify({ to: receiver, message: msg })
+                });
+                const result = await res.json();
+
+                if (result.status === 'sent') {
+                    // Hiện tin nhắn lên màn hình (màu xanh - Sent)
+                    addMessageToUI('Me', msg, 'sent');
+                    msgInput.value = ''; // Xóa ô nhập
+                } else {
+                    alert("Lỗi gửi tin: " + result.message);
+                }
+            } catch (e) {
+                alert("Lỗi kết nối tới Peer Python local!");
+            }
+        }
+
+        // 5. Kiểm tra tin nhắn mới (Polling)
+        async function checkInbox() {
+            try {
+                const res = await fetch('/check-inbox');
+                const data = await res.json();
+                
+                if (data.messages && data.messages.length > 0) {
+                    data.messages.forEach(item => {
+                        // Hiện tin nhắn lên màn hình (màu xám - Received)
+                        addMessageToUI(item.sender, item.msg, 'received');
+                    });
+                }
+            } catch (e) { 
+                // Im lặng nếu lỗi polling để tránh spam console
+            }
+        }
+
+        // 6. Hàm hỗ trợ giao diện: Thêm tin nhắn vào khung chat
+        function addMessageToUI(sender, text, type) {
+            const box = document.getElementById('chatBox');
+            
+            // Xóa dòng "Chào mừng" nếu có
+            if (box.children.length > 0 && box.children[0].style.textAlign === 'center') {
+                box.innerHTML = '';
+            }
+
+            const div = document.createElement('div');
+            div.className = `message ${type}`;
+            
+            // Nếu là tin nhận, hiện tên người gửi
+            let senderHtml = type === 'received' ? `<span class="msg-sender">${sender}</span>` : '';
+            
+            div.innerHTML = `${senderHtml}${text}`;
+            box.appendChild(div);
+            
+            // Tự cuộn xuống dưới cùng
+            box.scrollTop = box.scrollHeight;
+        }
+
+        // 7. Xử lý Logout
+        async function logout() {
+            if(confirm("Bạn muốn đăng xuất?")) {
+                await fetch('/local-logout', { method: 'POST' });
+                document.cookie = "peer_session=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+                window.location.href = '/index.html'; // Quay về trang chủ
+            }
+        }
+
+        // 8. Xử lý phím Enter
+        function handleEnter(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        // 9. Gửi tin nhắn broadcast đến tất cả
+        async function sendBroadcast() {
+            const msgInput = document.getElementById('msgInput');
+            const msg = msgInput.value.trim();
+
+            if (!msg) {
+                alert("Vui lòng nhập nội dung tin nhắn để Broadcast!");
+                return;
+            }
+
+            if (!confirm("Bạn có chắc muốn gửi tin nhắn này cho TOÀN BỘ người dùng online không?")) {
+                return;
+            }
+
+            try {
+                const res = await fetch('/broadcast-peer', {
+                    method: 'POST',
+                    body: JSON.stringify({ message: msg })
+                });
+                const result = await res.json();
+
+                if (result.status === 'success') {
+                    // Hiện tin nhắn lên màn hình mình (màu cam để phân biệt)
+                    addMessageToUI('Me (Broadcast)', msg, 'sent');
+                    msgInput.value = ''; // Xóa ô nhập
+                    alert(`Đã gửi thành công cho ${result.sent_count} người.`);
+                } else {
+                    alert("Lỗi Broadcast: " + result.message);
+                }
+            } catch (e) {
+                alert("Lỗi kết nối tới Peer Python local!");
+            }
+        }
+    </script>
+</body>
+</html>
